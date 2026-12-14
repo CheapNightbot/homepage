@@ -79,6 +79,29 @@ jobs:
               fi
             fi
 
+            ARCHIVE="$archive" node <<'NODE'
+            const fs = require('node:fs')
+            const path = require('node:path')
+            const archive = process.env.ARCHIVE
+
+            function rewrite(dir) {
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const file = path.join(dir, entry.name)
+                if (entry.isDirectory()) rewrite(file)
+                else if (/\.(?:html|css|js|mjs|json|xml|txt|svg)$/.test(entry.name)) {
+                  let text = fs.readFileSync(file, 'utf8')
+                  text = text.replace(/(["'(=])\/(?!\/|archive\/)/g, `$1/archive/${archive}/`)
+                  fs.writeFileSync(file, text)
+                }
+              }
+            }
+
+            rewrite('dist')
+            if (!fs.existsSync('dist/404.html') && fs.existsSync('dist/index.html')) {
+              fs.copyFileSync('dist/index.html', 'dist/404.html')
+            }
+            NODE
+
             mkdir -p "${GITHUB_WORKSPACE}/deploy/archive"
             rm -rf "${GITHUB_WORKSPACE}/deploy/archive/$archive"
             mkdir -p "${GITHUB_WORKSPACE}/deploy/archive/$archive"
