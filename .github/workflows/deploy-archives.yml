@@ -1,0 +1,96 @@
+name: Deploy Archived Homepages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 'homepage-pages'
+  cancel-in-progress: false
+
+jobs:
+  deploy-archives:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout homepage repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup pnpm
+        uses: pnpm/setup@fbda4c85fc2e1e08721cd8763afea8f48d60f024 # v3
+
+      - name: Checkout GitHub Pages repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: CheapNightbot/cheapnightbot.github.io
+          token: ${{ secrets.TOKEN_GITHUB_PAGES }}
+          path: deploy
+
+      - name: Discover archive branches
+        shell: bash
+        run: |
+          git fetch origin '+refs/heads/v_*:refs/remotes/origin/v_*'
+          branches=$(git for-each-ref --format='%(refname:short)' refs/remotes/origin | grep '^origin/v_[0-9][0-9]*$' || true)
+          if [[ -z "$branches" ]]; then
+            echo "No archive branches found" >&2
+            exit 1
+          fi
+
+          printf 'Found archive branches:\n%s\n' "$branches"
+
+      - name: Build archive branches
+        shell: bash
+        run: |
+          git fetch origin '+refs/heads/v_*:refs/remotes/origin/v_*'
+
+          for remote_ref in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin | grep '^origin/v_[0-9][0-9]*$'); do
+            archive="${remote_ref#origin/}"
+            archive_dir="${RUNNER_TEMP}/archives/$archive"
+
+            mkdir -p "${RUNNER_TEMP}/archives"
+            git worktree add --detach "$archive_dir" "$remote_ref"
+            cd "$archive_dir"
+
+            if [[ -f pnpm-lock.yaml ]]; then
+              pnpm install --frozen-lockfile
+              if [[ -f astro.config.mjs || -f astro.config.ts ]]; then
+                pnpm exec astro build --base="/archive/$archive/"
+              else
+                pnpm exec vite build --base="/archive/$archive/"
+              fi
+            else
+              npm ci
+              if [[ -f astro.config.mjs || -f astro.config.ts ]]; then
+                npx astro build --base="/archive/$archive/"
+              else
+                npx vite build --base="/archive/$archive/"
+              fi
+            fi
+
+            mkdir -p "${GITHUB_WORKSPACE}/deploy/archive"
+            rm -rf "${GITHUB_WORKSPACE}/deploy/archive/$archive"
+            mkdir -p "${GITHUB_WORKSPACE}/deploy/archive/$archive"
+            cp -a dist/. "${GITHUB_WORKSPACE}/deploy/archive/$archive/"
+            cd "$GITHUB_WORKSPACE"
+          done
+
+      - name: Commit and push archives
+        working-directory: deploy
+        run: |
+          git config user.name "GitHub Actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "Deploy homepage archives: $(date)" || echo "No changes to commit"
+          git push

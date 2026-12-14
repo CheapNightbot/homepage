@@ -4,8 +4,6 @@ on:
   push:
     branches:
       - main
-      - 'v_*'
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -42,22 +40,7 @@ jobs:
           fi
 
       - name: Build homepage
-        run: |
-          if [[ "${GITHUB_REF_NAME}" == "main" ]]; then
-            pnpm build
-          elif [[ "${GITHUB_REF_NAME}" =~ ^v_[0-9]+$ ]]; then
-            ARCHIVE="${GITHUB_REF_NAME}"
-            if [[ -f astro.config.mjs || -f astro.config.ts ]]; then
-              npx astro build --base "/archive/$ARCHIVE"
-            elif [[ -f pnpm-lock.yaml ]]; then
-              pnpm exec vite build --base="/archive/$ARCHIVE/"
-            else
-              npx vite build --base="/archive/$ARCHIVE/"
-            fi
-          else
-            echo "Unsupported branch: ${GITHUB_REF_NAME}" >&2
-            exit 1
-          fi
+        run: pnpm build
 
       - name: Checkout GitHub Pages repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,17 +51,9 @@ jobs:
 
       - name: Update deployed files
         run: |
-          if [[ "${GITHUB_REF_NAME}" == "main" ]]; then
-            find deploy -mindepth 1 -maxdepth 1 ! -name archive ! -name .git -exec rm -rf {} +
-            cp -r dist/* deploy/
-            cp dist/.* deploy/ 2>/dev/null || true
-          else
-            ARCHIVE="${GITHUB_REF_NAME}"
-            mkdir -p "deploy/archive"
-            rm -rf "deploy/archive/$ARCHIVE"
-            mkdir -p "deploy/archive/$ARCHIVE"
-            cp -a dist/. "deploy/archive/$ARCHIVE/"
-          fi
+          find deploy -mindepth 1 -maxdepth 1 ! -name archive ! -name .git -exec rm -rf {} +
+          cp -r dist/* deploy/
+          cp dist/.* deploy/ 2>/dev/null || true
 
       - name: Commit and push to GitHub Pages repo
         working-directory: deploy
@@ -86,9 +61,5 @@ jobs:
           git config user.name "GitHub Actions"
           git config user.email "actions@github.com"
           git add -A
-          if [[ "${GITHUB_REF_NAME}" == "main" ]]; then
-            git commit -m "Deploy from homepage main: $(date)" || echo "No changes to commit"
-          else
-            git commit -m "Deploy ${GITHUB_REF_NAME} archive: $(date)" || echo "No changes to commit"
-          fi
+          git commit -m "Deploy from homepage main: $(date)" || echo "No changes to commit"
           git push
