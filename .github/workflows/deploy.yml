@@ -2,44 +2,35 @@ name: Build and Deploy to GitHub Pages
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: 'homepage-pages'
-  cancel-in-progress: false
+  group: 'pages'
+  cancel-in-progress: true
 
 jobs:
   build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout homepage branch
+      - name: Checkout homepage repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
 
       - name: Setup pnpm
-        if: hashFiles('pnpm-lock.yaml') != ''
         uses: pnpm/setup@fbda4c85fc2e1e08721cd8763afea8f48d60f024 # v3
+        with:
+          cache: true
+          require-lockfile: true
 
-      - name: Install dependencies
-        run: |
-          if [[ -f pnpm-lock.yaml ]]; then
-            pnpm install --frozen-lockfile
-          else
-            npm ci
-          fi
-
-      - name: Build homepage
+      - name: Build
         run: pnpm build
 
       - name: Checkout GitHub Pages repo
@@ -49,7 +40,7 @@ jobs:
           token: ${{ secrets.TOKEN_GITHUB_PAGES }}
           path: deploy
 
-      - name: Update deployed files
+      - name: Copy built files to deploy directory
         run: |
           find deploy -mindepth 1 -maxdepth 1 ! -name archive ! -name .git -exec rm -rf {} +
           cp -r dist/* deploy/
@@ -61,5 +52,5 @@ jobs:
           git config user.name "GitHub Actions"
           git config user.email "actions@github.com"
           git add -A
-          git commit -m "Deploy from homepage main: $(date)" || echo "No changes to commit"
+          git commit -m "Deploy from homepage: $(date)" || echo "No changes to commit"
           git push
